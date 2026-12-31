@@ -1,0 +1,34 @@
+# Builds
+/build*/
+CMakeCache.txt
+CMakeFiles/
+CMakeUserPresets.json
+compile_commands.json
+Testing/
+.cache/
+/tools/hostlinkd/bin/
+node_modules/
+/tools/cli/dist/
+*.tgz
+
+# Firmware, disks, snapshots and everything a run leaves behind. None of it may be committed.
+/boot-inputs/
+/firmware/
+/run-macos/
+/run-linux/
+/exchange/*
+/.env
+!/exchange/.gitkeep
+*.img
+*.zip
+*.tar.md5
+*.snap
+*.ram
+*.efs-overlay
+
+# Editors and tools
+.DS_Store
+.idea/
+.vscode/
+__pycache__/
+*.pyc

@@ -1,0 +1,8 @@
+# The browser viewer only. On a Mac the emulator needs Hypervisor.framework and Metal and stays outside; see docs/SELF_HOSTING.md.
+FROM python:3.13-alpine
+COPY tools/viewer/viewer.py /viewer.py
+USER nobody
+ENV PYTHONUNBUFFERED=1
+EXPOSE 8080
+ENTRYPOINT ["python3", "/viewer.py"]
+CMD ["--connect", "host.docker.internal:8081", "--listen", "0.0.0.0:8080"]

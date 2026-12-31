@@ -1,0 +1,125 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  release-audit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh tools/audit-release.sh
+
+  emulator-macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]  # 26 is the first SDK with the 4 KB page granule that a phone needs
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: command -v ninja || brew install ninja
+      - run: sh tools/macos/build.sh
+      - run: ./build-macos/dm2q-emu --help
+      - run: codesign --verify --strict build-macos/dm2q-emu
+      - run: ctest --test-dir build-macos --output-on-failure -j 3
+
+  emulator-linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: >-
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
+          clang cmake ninja-build pkg-config libvulkan-dev libshaderc-dev liblz4-dev libpng-dev
+          libavcodec-dev libavutil-dev libswscale-dev mesa-vulkan-drivers
+      - run: cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER=clang++
+      - run: cmake --build build --parallel "$(nproc)"
+      - run: ./build/dm2q-emu --help
+      - name: The JIT against the interpreter
+        run: ./build/X86JitDiffTest
+      - run: ctest --test-dir build --output-on-failure -j "$(nproc)"
+
+  image:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose build
+      - name: The programs in the image start
+        run: |
+          docker run --rm dm2q-emu dm2q-emu --help
+          docker run --rm dm2q-emu sh -c 'command -v hostlinkd-dm2q socat adb && python3 /opt/dm2q/viewer.py --help'
+      - name: Without firmware the container says what is missing
+        run: |
+          mkdir -p boot-inputs/stock
+          ! docker compose run --rm dm2q 2> error.txt
+          grep 'tools/build-firmware.py' error.txt
+
+  viewer-image:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose -f docker-compose.macos.yml up --build --detach
+      - name: The page is served
+        run: |
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            curl --fail --silent http://localhost:8080/ | grep -q frame.png && exit 0
+            sleep 1
+          done
+          docker compose -f docker-compose.macos.yml logs
+          exit 1
+
+  viewer:
+    strategy:
+      matrix:
+        os: [macos-15, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tests/test_viewer.py
+
+  hostlinkd:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            tags: ""
+          - os: ubuntu-24.04
+            tags: ""
+          - os: ubuntu-24.04-arm
+            tags: hl_dm2q_guest
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: tools/hostlinkd
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache-dependency-path: tools/hostlinkd/go.sum
+      - run: go vet -tags "${{ matrix.tags }}" ./...
+      - run: go test -race -tags "${{ matrix.tags }}" ./...
+      - run: ./build-dm2q.sh
+
+  cli:
+    strategy:
+      matrix:
+        os: [macos-15, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: tools/cli
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - run: npm audit

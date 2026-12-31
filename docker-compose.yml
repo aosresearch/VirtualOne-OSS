@@ -1,0 +1,48 @@
+# A phone on Linux x86-64, all in one container:
+#   ./tools/setup-linux.sh
+#   docker compose up -d
+# With the ready snapshot that the setup makes, each start restores the home screen in seconds. DM2Q_FRESH=1 boots from disk instead.
+# Then open http://localhost:8080. On a Mac use docker-compose.macos.yml instead; see docs/SELF_HOSTING.md.
+services:
+  dm2q:
+    image: dm2q-emu
+    platform: linux/amd64
+    build:
+      context: .
+      # The owner of ./exchange. tools/setup-linux.sh writes yours to .env.
+      args:
+        DM2Q_UID: ${DM2Q_UID:-1000}
+        DM2Q_GID: ${DM2Q_GID:-1000}
+    environment:
+      DM2Q_CORES: ${DM2Q_CORES:-8}
+      DM2Q_BACKEND: ${DM2Q_BACKEND:-auto}
+      DM2Q_HOSTLINKD: ${DM2Q_HOSTLINKD:-auto}
+      DM2Q_FRESH: ${DM2Q_FRESH:-0}
+      DM2Q_KEYBOX: /run/dm2q-keybox.xml
+    # Frames go through /dev/shm, and Docker's default of 64 MB is too small.
+    shm_size: 1gb
+    stop_grace_period: 60s
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # None of these has a password, and each one controls the phone. Keep 127.0.0.1.
+    ports:
+      - "127.0.0.1:${VIEWER_PORT:-8080}:8080"   # browser
+      - "127.0.0.1:${ADB_PORT:-5555}:25555"     # adb connect 127.0.0.1:5555
+      - "127.0.0.1:${CONTROL_PORT:-7555}:7555"  # control socket, for tools/cli
+      - "127.0.0.1:${HOSTLINKD_PORT:-15555}:25556"  # adb through hostlinkd; without hostlinkd, the same as ADB_PORT
+    volumes:
+      - ${FIRMWARE_DIR:-./boot-inputs/stock}:/firmware:ro
+      - dm2q-data:/data
+      # Attestation keybox on this computer. A path with a / in it, readable for DM2Q_UID.
+      - ${DM2Q_KEYBOX:-./tools/macos/aosp-keybox.xml}:/run/dm2q-keybox.xml:ro
+      # Screenshots and snapshots that tools/cli asks for: --shared-dir ./exchange:/exchange
+      - ./exchange:/exchange
+    # For an Intel or AMD GPU instead of the CPU renderer. RENDER_GID is the group of /dev/dri/renderD128:
+    # stat -c %g /dev/dri/renderD128
+    # devices:
+    #   - /dev/dri:/dev/dri
+    # group_add:
+    #   - "${RENDER_GID}"
+
+volumes:
+  dm2q-data:

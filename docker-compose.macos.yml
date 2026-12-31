@@ -1,0 +1,14 @@
+# On the Mac, first: python3 tools/viewer/viewer.py --socket run-macos/stock.sock --bridge
+# Or let sh tools/macos/run-with-viewer.sh --docker start everything.
+services:
+  viewer:
+    build:
+      context: .
+      dockerfile: Dockerfile.viewer
+    image: dm2q-viewer
+    # Keep 127.0.0.1: whoever reaches this port controls the phone.
+    ports:
+      - "127.0.0.1:8080:8080"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
